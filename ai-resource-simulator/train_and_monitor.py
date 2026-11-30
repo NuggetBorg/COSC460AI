@@ -56,11 +56,12 @@ class ResourceMonitor(threading.Thread):
         self.interval = interval
         self.stop_event = threading.Event()
         self.proc = psutil.Process(os.getpid())
- 
+
+ # IMPORTANT: This is the system resource checker on background thread
     def run(self):
-        start = time.time()
-        self.proc.cpu_percent(interval=None)  # prime the counter
-        psutil.cpu_percent(interval=None)
+        start = time.time() # record current time
+        self.proc.cpu_percent(interval=None)  # prime the counter; python process
+        psutil.cpu_percent(interval=None) # entire computer
         with open(self.path, "w", newline="") as f:
             writer = csv.writer(f)
             writer.writerow([
@@ -80,17 +81,17 @@ class ResourceMonitor(threading.Thread):
                     round(vm.used / 1024**3, 3),
                     vm.percent,
                     self.proc.cpu_percent(interval=None),  # can exceed 100 on multi-core
-                    round(self.proc.memory_info().rss / 1024**2, 1),
+                    round(self.proc.memory_info().rss / 1024**2, 1), # measures physical memory information about python process
                     self.proc.num_threads(),
                 ])
                 f.flush()
  
-    def stop(self):
+    def stop(self): # called by main
         self.stop_event.set()
         self.join()
  
  
-class StepLogger(TrainerCallback):
+class StepLogger(TrainerCallback): # finds what training step model is on
     """Pushes the current step and loss into the shared state."""
  
     def on_step_end(self, args, state, control, **kwargs):
@@ -104,19 +105,19 @@ class StepLogger(TrainerCallback):
 def load_training_data(tokenizer):
     """Load a slice of WikiText-2; fall back to synthetic text if offline."""
     try:
-        raw = load_dataset("wikitext", "wikitext-2-raw-v1", split="train")
-        raw = raw.filter(lambda x: len(x["text"].strip()) > 50)
-        raw = raw.select(range(min(NUM_EXAMPLES, len(raw))))
+        raw = load_dataset("wikitext", "wikitext-2-raw-v1", split="train") #gets training data (could get validation/test data instead if I code it that way)
+        raw = raw.filter(lambda x: len(x["text"].strip()) > 50) # filter empty/short entries
+        raw = raw.select(range(min(NUM_EXAMPLES, len(raw)))) # return max 800 examples
         print(f"Loaded {len(raw)} WikiText-2 examples.")
     except Exception as e:
         print(f"Could not download dataset ({e}). Using synthetic text instead.")
-        sentence = "The quick brown fox jumps over the lazy dog while the system monitors resources. "
+        sentence = "The quick brown fox jumps over the lazy dog while the system monitors resources. " # processes this instead of wikitext if it can't find/pull data (synthetic data creation)
         raw = Dataset.from_dict({"text": [sentence * 8] * NUM_EXAMPLES})
  
     def tokenize(batch):
         return tokenizer(batch["text"], truncation=True, max_length=MAX_LENGTH)
  
-    return raw.map(tokenize, batched=True, remove_columns=raw.column_names)
+    return raw.map(tokenize, batched=True, remove_columns=raw.column_names) # This is needed as AI won't understand us throwing strings at it (converted to tokens)
  
  
 def print_summary(train_seconds):
@@ -159,7 +160,7 @@ def print_summary(train_seconds):
     fig.savefig(PLOT_PATH, dpi=120)
     print(f" Plot: {PLOT_PATH}")
  
- 
+ # System info, resource monitoring, model loading, LoRA config, Dataset prep, model training, final reporting
 def main():
     print(f"PyTorch {torch.__version__} | CUDA available: {torch.cuda.is_available()} | "
           f"CPU cores: {psutil.cpu_count(logical=True)} | RAM: {psutil.virtual_memory().total / 1024**3:.1f} GB")
@@ -170,7 +171,7 @@ def main():
     try:
         shared["phase"] = "loading"
         tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
-        tokenizer.pad_token = tokenizer.eos_token
+        tokenizer.pad_token = tokenizer.eos_token # token padding
         model = AutoModelForCausalLM.from_pretrained(MODEL_NAME)
  
         lora = LoraConfig(
@@ -179,7 +180,7 @@ def main():
             lora_dropout=0.05,
             target_modules=["c_attn"],   # GPT-2 attention projection
             fan_in_fan_out=True,         # GPT-2 uses Conv1D layers
-            task_type="CAUSAL_LM",
+            task_type="CAUSAL_LM", # causal language modeling
         )
         model = get_peft_model(model, lora)
         model.print_trainable_parameters()
@@ -191,11 +192,11 @@ def main():
             output_dir=os.path.join(OUT_DIR, "checkpoints"),
             max_steps=MAX_STEPS,
             per_device_train_batch_size=BATCH_SIZE,
-            learning_rate=2e-4,
+            learning_rate=2e-4, # too high, model is unstable and updates to much, too low and model learns very slowly
             logging_steps=1,
             save_strategy="no",
             report_to="none",
-            use_cpu=True,
+            use_cpu=True, # basically dont use cpu
             dataloader_num_workers=0,
         )
         trainer = Trainer(
