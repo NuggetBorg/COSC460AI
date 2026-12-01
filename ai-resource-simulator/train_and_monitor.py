@@ -29,7 +29,7 @@ from transformers import (
     TrainingArguments,
 )
  
-# ------------------------- Config (edit these) -------------------------
+# ------------------------- Config -------------------------
 MODEL_NAME = "distilgpt2"      # ~82M params; small enough for CPU
 MAX_LENGTH = 128               # tokens per training example
 NUM_EXAMPLES = 800             # training examples to use
